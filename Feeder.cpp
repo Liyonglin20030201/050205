@@ -331,31 +331,50 @@ bool Feeder::startFeeding() {
 }
 
 // ==================== 强制投喂函数 ====================
-void Feeder::forceFeed() {
+bool Feeder::forceFeed() {
     if (!isInitialized) {
         DEBUG_PRINTLN("[投喂器] 未初始化，无法投喂!");
-        return;
+        return false;
     }
     
-    // 强制停止当前动作
+    // 检查是否正在投喂
     if (currentState != FeederState::IDLE) {
-        reset();
+        DEBUG_PRINTLN("[投喂器] 正在投喂中，跳过手动投喂请求");
+        return false;
     }
     
-    // 强制投喂不检查鱼食余量(手动模式)
-    DEBUG_PRINTLN("[投喂器] 执行强制投喂(手动模式)...");
-    
-    // 如果有鱼食就消耗，没有就只执行动作
-    if (hasEnoughFood()) {
-        DEBUG_PRINT("[投喂器] 手动投喂，将消耗: ");
-        DEBUG_PRINT(foodPerFeed);
-        DEBUG_PRINTLN(" 份");
-    } else {
-        DEBUG_PRINTLN("[投喂器] 警告: 手动投喂但鱼食不足!");
+    // 检查是否可以投喂(防重复，30秒间隔)
+    if (!canFeed()) {
+        DEBUG_PRINT("[投喂器] 距离上次投喂时间太短，请等待 ");
+        unsigned long remaining = FEED_INTERVAL - (millis() - lastFeedTime);
+        DEBUG_PRINT(remaining / 1000);
+        DEBUG_PRINTLN(" 秒后再试");
+        return false;
     }
+    
+    // ========== 检查鱼食余量 ==========
+    if (isFoodEmpty()) {
+        DEBUG_PRINTLN("[投喂器] 鱼食已空，无法手动投喂! (请补充鱼食)");
+        // 返回false，让主程序触发报警
+        return false;
+    }
+    
+    if (!hasEnoughFood()) {
+        DEBUG_PRINTLN("[投喂器] 鱼食不足，无法完成完整投喂!");
+        return false;
+    }
+    
+    // 所有检查通过，执行投喂
+    DEBUG_PRINT("[投喂器] 执行手动投喂... 剩余鱼食: ");
+    DEBUG_PRINT(foodRemaining);
+    DEBUG_PRINT(" 份，将消耗: ");
+    DEBUG_PRINT(foodPerFeed);
+    DEBUG_PRINTLN(" 份");
     
     feedAttempts = 0;
     changeState(FeederState::FEEDING);
+    
+    return true;
 }
 
 // ==================== 内部状态处理函数: 投喂完成 ====================

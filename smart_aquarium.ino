@@ -505,7 +505,9 @@ void handleButtonEvents() {
     switch (event) {
         case ButtonEvent::SHORT_PRESS:
             DEBUG_PRINTLN("[按键] 短按 - 手动投喂");
-            feeder.forceFeed();
+            if (!feeder.forceFeed()) {
+                DEBUG_PRINTLN("[按键] 手动投喂被拒绝");
+            }
             break;
             
         case ButtonEvent::LONG_PRESS:
@@ -587,8 +589,24 @@ void processSerialCommand(String cmd) {
     // 立即投喂
     if (cmd == "feed" || cmd == "feed_now") {
         DEBUG_PRINTLN("[串口] 执行手动投喂");
-        feeder.forceFeed();
-        Serial.println("OK: 已执行投喂");
+        if (feeder.forceFeed()) {
+            Serial.println("OK: 已执行投喂");
+        } else {
+            if (feeder.isFeeding()) {
+                Serial.println("ERROR: 正在投喂中，请等待");
+            } else if (!feeder.canFeed()) {
+                unsigned long remaining = FEED_INTERVAL - (millis() - feeder.getLastFeedTime());
+                Serial.print("ERROR: 投喂间隔限制，请等待 ");
+                Serial.print(remaining / 1000);
+                Serial.println(" 秒");
+            } else if (feeder.isFoodEmpty()) {
+                Serial.println("ERROR: 鱼食已空，请补充鱼食 (使用 'refill' 或 'set_food=N')");
+            } else if (!feeder.hasEnoughFood()) {
+                Serial.println("ERROR: 鱼食不足");
+            } else {
+                Serial.println("ERROR: 投喂被拒绝");
+            }
+        }
         return;
     }
     

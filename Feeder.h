@@ -78,8 +78,9 @@ public:
     bool startFeeding();
     
     // ==================== 强制投喂函数 ====================
-    // 功能: 忽略状态检查和鱼食检查，强制投喂(用于手动投喂)
-    void forceFeed();
+    // 功能: 安全手动投喂(检查鱼食余量和时间间隔)
+    // 返回值: true=投喂成功, false=被拒绝(正在投喂/时间间隔不够/无鱼食)
+    bool forceFeed();
     
     // ==================== 更新状态函数 ====================
     // 功能: 在loop中调用，更新投喂器状态机
@@ -149,6 +150,7 @@ public:
     bool isFeeding() const { return currentState != FeederState::IDLE; }
     bool isReady() const { return isInitialized; }
     int getFeedAttempts() const { return feedAttempts; }
+    unsigned long getLastFeedTime() const { return lastFeedTime; }
     
     // ==================== 调试输出函数 ====================
     void printDebugInfo();
