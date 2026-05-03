@@ -14,10 +14,12 @@
 
 // ==================== 显示页面枚举 ====================
 enum class DisplayPage {
-    MAIN,           // 主页面(温度、水位、时间)
+    MAIN,           // 主页面(温度、水位、时间、鱼食)
     FEED_TIMES,     // 喂食时间页面
     STATUS,         // 状态页面
-    ALARM           // 报警页面
+    ALARM,          // 报警页面
+    FOOD_INFO,      // 鱼食信息页面
+    SETTINGS        // 设置模式页面
 };
 
 // ==================== 显示管理类 ====================
@@ -69,6 +71,12 @@ public:
     
     // ==================== 显示报警页面 ====================
     void showAlarmPage(const SystemData& data);
+    
+    // ==================== 显示鱼食信息页面 ====================
+    void showFoodInfoPage(const SystemData& data);
+    
+    // ==================== 显示设置模式页面 ====================
+    void showSettingsPage(const SystemData& data);
     
     // ==================== 串口输出调试信息 ====================
     void outputToSerial(const SystemData& data);

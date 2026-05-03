@@ -8,8 +8,9 @@
 // ==================== 按键事件枚举 ====================
 enum class ButtonEvent {
     NONE,           // 无事件
-    SHORT_PRESS,    // 短按
-    LONG_PRESS,     // 长按
+    SHORT_PRESS,    // 短按 (< 1秒)
+    LONG_PRESS,     // 长按 (1-3秒)
+    VERY_LONG_PRESS,// 超长按 (>= 3秒) - 用于进入设置模式
     DOUBLE_CLICK    // 双击
 };
 
@@ -34,9 +35,13 @@ private:
     unsigned long lastReleaseTime;    // 上次释放时间
     
     // 消抖和长按参数
-    static const unsigned long DEBOUNCE_DELAY = 50;    // 消抖延时(ms)
-    static const unsigned long LONG_PRESS_DELAY = 1000; // 长按判定时间(ms)
-    static const unsigned long DOUBLE_CLICK_DELAY = 300; // 双击间隔(ms)
+    static const unsigned long DEBOUNCE_DELAY = 50;      // 消抖延时(ms)
+    static const unsigned long LONG_PRESS_DELAY = 1000;   // 长按判定时间(ms) - 1秒
+    static const unsigned long VERY_LONG_PRESS_DELAY = 3000; // 超长按判定时间(ms) - 3秒
+    static const unsigned long DOUBLE_CLICK_DELAY = 300;   // 双击间隔(ms)
+    
+    // 新增: 超长按是否已触发
+    bool veryLongPressTriggered;
     
     // 点击计数
     int clickCount;

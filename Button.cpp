@@ -5,18 +5,18 @@
 Button::Button() {
     pin = PIN_FEED_BUTTON;
     isInitialized = false;
-    lastState = HIGH;  // 假设使用上拉电阻，未按下时为高电平
+    lastState = HIGH;  // 使用上拉电阻，未按下时为高电平
     currentState = HIGH;
     lastDebounceTime = 0;
     pressStartTime = 0;
     lastReleaseTime = 0;
     clickCount = 0;
     pendingEvent = ButtonEvent::NONE;
+    veryLongPressTriggered = false;  // 新增: 超长按标志
 }
 
 // ==================== 析构函数 ====================
 Button::~Button() {
-    // 不需要特别清理
 }
 
 // ==================== 初始化函数 ====================
@@ -25,10 +25,8 @@ bool Button::begin(int pinNumber) {
     
     DEBUG_PRINTLN("[按键系统] 开始初始化...");
     
-    // 设置引脚为输入模式，使用内部上拉电阻
     pinMode(pin, INPUT_PULLUP);
     
-    // 读取初始状态
     lastState = digitalRead(pin);
     currentState = lastState;
     
@@ -39,16 +37,27 @@ bool Button::begin(int pinNumber) {
     DEBUG_PRINT("[按键系统] 消抖延时: ");
     DEBUG_PRINT(DEBOUNCE_DELAY);
     DEBUG_PRINTLN(" ms");
-    DEBUG_PRINT("[按键系统] 长按判定: ");
+    DEBUG_PRINT("[按键系统] 短按: < ");
     DEBUG_PRINT(LONG_PRESS_DELAY);
+    DEBUG_PRINTLN(" ms");
+    DEBUG_PRINT("[按键系统] 长按: ");
+    DEBUG_PRINT(LONG_PRESS_DELAY);
+    DEBUG_PRINT(" - ");
+    DEBUG_PRINT(VERY_LONG_PRESS_DELAY);
+    DEBUG_PRINTLN(" ms");
+    DEBUG_PRINT("[按键系统] 超长按: >= ");
+    DEBUG_PRINT(VERY_LONG_PRESS_DELAY);
     DEBUG_PRINTLN(" ms");
     DEBUG_PRINT("[按键系统] 双击间隔: ");
     DEBUG_PRINT(DOUBLE_CLICK_DELAY);
     DEBUG_PRINTLN(" ms");
     DEBUG_PRINTLN("[按键系统] 初始化成功!");
+    DEBUG_PRINTLN("");
     DEBUG_PRINTLN("[按键系统] 使用说明:");
-    DEBUG_PRINTLN("[按键系统]   - 短按: 手动投喂");
-    DEBUG_PRINTLN("[按键系统]   - 长按: 切换显示页面");
+    DEBUG_PRINTLN("[按键系统]   - 短按: 手动投喂 / 设置模式中+1");
+    DEBUG_PRINTLN("[按键系统]   - 长按(1-3秒): 切换页面 / 设置模式中下一项");
+    DEBUG_PRINTLN("[按键系统]   - 超长按(>=3秒): 进入/退出设置模式");
+    DEBUG_PRINTLN("[按键系统]   - 双击: 停止报警 / 设置模式中取消");
     
     return true;
 }
@@ -60,8 +69,6 @@ void Button::update() {
     }
     
     unsigned long currentTime = millis();
-    
-    // 读取当前引脚状态
     bool reading = digitalRead(pin);
     
     // 如果状态改变（可能是抖动）
@@ -78,6 +85,7 @@ void Button::update() {
             // 处理按下事件 (低电平)
             if (currentState == LOW) {
                 pressStartTime = currentTime;
+                veryLongPressTriggered = false;  // 重置超长按标志
                 DEBUG_PRINTLN("[按键系统] 按键按下");
             }
             // 处理释放事件 (高电平)
@@ -87,21 +95,24 @@ void Button::update() {
                 DEBUG_PRINT(pressDuration);
                 DEBUG_PRINTLN(" ms");
                 
+                // 如果已经触发了超长按，不处理普通事件
+                if (veryLongPressTriggered) {
+                    DEBUG_PRINTLN("[按键系统] 超长按已触发，忽略普通释放事件");
+                    veryLongPressTriggered = false;
+                }
                 // 判断是长按还是短按
-                if (pressDuration >= LONG_PRESS_DELAY) {
-                    // 长按
+                else if (pressDuration >= LONG_PRESS_DELAY) {
+                    // 长按 (但小于超长按)
                     DEBUG_PRINTLN("[按键系统] 检测到长按");
                     pendingEvent = ButtonEvent::LONG_PRESS;
-                    clickCount = 0;  // 长按后重置点击计数
+                    clickCount = 0;
                 } else {
                     // 短按，检查是否是双击
                     clickCount++;
                     
                     if (clickCount == 1) {
-                        // 第一次点击，记录时间
                         lastReleaseTime = currentTime;
                     } else if (clickCount >= 2) {
-                        // 双击
                         DEBUG_PRINTLN("[按键系统] 检测到双击");
                         pendingEvent = ButtonEvent::DOUBLE_CLICK;
                         clickCount = 0;
@@ -109,23 +120,37 @@ void Button::update() {
                 }
             }
         }
+        // 按键保持按下状态，检测超长按
+        else if (currentState == LOW && !veryLongPressTriggered) {
+            unsigned long pressDuration = currentTime - pressStartTime;
+            
+            // 检测超长按 (>= 3秒)
+            if (pressDuration >= VERY_LONG_PRESS_DELAY) {
+                DEBUG_PRINTLN("[按键系统] 检测到超长按 (>= 3秒)");
+                pendingEvent = ButtonEvent::VERY_LONG_PRESS;
+                veryLongPressTriggered = true;  // 标记已触发
+                clickCount = 0;  // 重置点击计数
+            }
+        }
     }
     
     // 检查是否是单次短按（等待双击超时）
     if (clickCount == 1 && (currentTime - lastReleaseTime) > DOUBLE_CLICK_DELAY) {
-        DEBUG_PRINTLN("[按键系统] 检测到短按");
-        pendingEvent = ButtonEvent::SHORT_PRESS;
+        // 检查是否在这期间按下了超长按
+        if (!veryLongPressTriggered) {
+            DEBUG_PRINTLN("[按键系统] 检测到短按");
+            pendingEvent = ButtonEvent::SHORT_PRESS;
+        }
         clickCount = 0;
     }
     
-    // 更新上次状态
     lastState = reading;
 }
 
 // ==================== 获取按键事件 ====================
 ButtonEvent Button::getEvent() {
     ButtonEvent event = pendingEvent;
-    pendingEvent = ButtonEvent::NONE;  // 清除事件
+    pendingEvent = ButtonEvent::NONE;
     return event;
 }
 
@@ -140,6 +165,8 @@ void Button::printDebugInfo() {
     DEBUG_PRINTLN(currentState == LOW ? "按下" : "释放");
     DEBUG_PRINT("点击计数: ");
     DEBUG_PRINTLN(clickCount);
+    DEBUG_PRINT("超长按已触发: ");
+    DEBUG_PRINTLN(veryLongPressTriggered ? "是" : "否");
     DEBUG_PRINT("待处理事件: ");
     switch (pendingEvent) {
         case ButtonEvent::NONE:
@@ -150,6 +177,9 @@ void Button::printDebugInfo() {
             break;
         case ButtonEvent::LONG_PRESS:
             DEBUG_PRINTLN("长按");
+            break;
+        case ButtonEvent::VERY_LONG_PRESS:
+            DEBUG_PRINTLN("超长按");
             break;
         case ButtonEvent::DOUBLE_CLICK:
             DEBUG_PRINTLN("双击");

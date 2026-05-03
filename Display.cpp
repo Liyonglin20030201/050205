@@ -25,7 +25,6 @@ bool Display::begin() {
     DEBUG_PRINTLN("[显示系统] 开始初始化...");
     
 #if ENABLE_OLED_DISPLAY
-    // 创建SSD1306显示对象
     display = new Adafruit_SSD1306(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
     
     if (display == nullptr) {
@@ -34,7 +33,6 @@ bool Display::begin() {
         return false;
     }
     
-    // 初始化OLED
     if (!display->begin(SSD1306_SWITCHCAPVCC, OLED_I2C_ADDRESS)) {
         DEBUG_PRINTLN("[显示系统] OLED初始化失败! 请检查接线和I2C地址。");
         delete display;
@@ -43,11 +41,9 @@ bool Display::begin() {
         return false;
     }
     
-    // 清除显示
     display->clearDisplay();
     display->display();
     
-    // 设置文本大小和颜色
     display->setTextSize(1);
     display->setTextColor(SSD1306_WHITE);
     
@@ -61,7 +57,6 @@ bool Display::begin() {
     DEBUG_PRINTLN(OLED_I2C_ADDRESS, HEX);
     DEBUG_PRINTLN("[显示系统] 初始化成功!");
     
-    // 显示欢迎信息
     display->clearDisplay();
     display->setTextSize(2);
     printCentered("智能鱼缸", 10);
@@ -82,7 +77,6 @@ bool Display::begin() {
 void Display::update(const SystemData& data) {
     unsigned long currentTime = millis();
     
-    // 检查更新间隔
     if (currentTime - lastUpdateTime < DISPLAY_UPDATE_INTERVAL && !needRefresh) {
         return;
     }
@@ -90,18 +84,15 @@ void Display::update(const SystemData& data) {
     lastUpdateTime = currentTime;
     needRefresh = false;
     
-    // 串口输出
 #if ENABLE_SERIAL_DEBUG
     outputToSerial(data);
 #endif
     
-    // OLED显示
 #if ENABLE_OLED_DISPLAY
     if (!isInitialized || display == nullptr) {
         return;
     }
     
-    // 根据当前页面显示不同内容
     switch (currentPage) {
         case DisplayPage::MAIN:
             showMainPage(data);
@@ -114,6 +105,12 @@ void Display::update(const SystemData& data) {
             break;
         case DisplayPage::ALARM:
             showAlarmPage(data);
+            break;
+        case DisplayPage::FOOD_INFO:
+            showFoodInfoPage(data);
+            break;
+        case DisplayPage::SETTINGS:
+            showSettingsPage(data);
             break;
     }
     
@@ -129,44 +126,61 @@ void Display::showMainPage(const SystemData& data) {
     display->setTextSize(1);
     display->setCursor(0, 0);
     
-    // 第一行: 时间
     char timeBuffer[20];
-    sprintf(timeBuffer, "时间: %02d:%02d:%02d", 
+    sprintf(timeBuffer, "%02d:%02d:%02d", 
             data.currentHour, data.currentMinute, data.currentSecond);
-    display->println(timeBuffer);
+    printCentered(timeBuffer, 0);
     
-    // 第二行: 分隔线
+    display->setCursor(0, 10);
     display->println("--------------------");
     
-    // 第三行: 温度
-    char tempBuffer[30];
-    if (data.temperature > -100) {  // 有效温度
-        sprintf(tempBuffer, "水温: %.1f C", data.temperature);
+    display->setCursor(0, 20);
+    if (data.temperature > -100) {
+        char tempBuffer[15];
+        sprintf(tempBuffer, "%.1fC", data.temperature);
+        display->print(tempBuffer);
     } else {
-        sprintf(tempBuffer, "水温: 读取中...");
+        display->print("--.-C");
     }
-    display->println(tempBuffer);
     
-    // 第四行: 水位
-    char levelBuffer[30];
-    sprintf(levelBuffer, "水位: %d%%", data.waterLevelPercent);
-    display->println(levelBuffer);
+    char levelBuffer[15];
+    sprintf(levelBuffer, "水位:%d%%", data.waterLevelPercent);
+    int16_t x1, y1;
+    uint16_t w, h;
+    display->getTextBounds(levelBuffer, 0, 0, &x1, &y1, &w, &h);
+    display->setCursor(SCREEN_WIDTH - w, 20);
+    display->print(levelBuffer);
     
-    // 第五行: 分隔线
+    display->setCursor(0, 32);
+    display->print("鱼食:");
+    display->print(data.foodRemaining);
+    display->print("/");
+    display->print(data.foodCapacity);
+    display->print("(");
+    
+    int foodPercent = 0;
+    if (data.foodCapacity > 0) {
+        foodPercent = (data.foodRemaining * 100) / data.foodCapacity;
+    }
+    display->print(foodPercent);
+    display->println("%)");
+    
+    display->setCursor(0, 44);
     display->println("--------------------");
     
-    // 第六行: 状态
+    display->setCursor(0, 56);
     String statusStr = getStateString(data.systemState);
     if (data.isFeeding) {
-        display->print("状态: 投喂中...");
+        display->print("投喂中...");
+    } else if (data.inSettingsMode) {
+        display->print("设置模式");
     } else {
-        display->print("状态: ");
+        display->print("状态:");
         display->print(statusStr);
     }
     
-    // 右下角显示页面号
     display->setCursor(100, 56);
-    display->print("[1/4]");
+    display->print("[1/6]");
 }
 
 // ==================== 显示喂食时间页面 ====================
@@ -177,17 +191,14 @@ void Display::showFeedTimesPage(const SystemData& data) {
     display->setTextSize(1);
     display->setCursor(0, 0);
     
-    // 标题
     display->println("=== 喂食时间 ===");
     display->println();
     
-    // 第一次喂食时间
     char feed1Buffer[30];
     sprintf(feed1Buffer, "第一次: %02d:%02d", 
             data.feedHour1, data.feedMinute1);
     display->println(feed1Buffer);
     
-    // 第二次喂食时间
     char feed2Buffer[30];
     sprintf(feed2Buffer, "第二次: %02d:%02d", 
             data.feedHour2, data.feedMinute2);
@@ -201,9 +212,12 @@ void Display::showFeedTimesPage(const SystemData& data) {
             data.currentHour, data.currentMinute, data.currentSecond);
     display->println(timeBuffer);
     
-    // 右下角显示页面号
+    display->println();
+    display->println("提示: 超长按3秒");
+    display->println("进入设置模式");
+    
     display->setCursor(100, 56);
-    display->print("[2/4]");
+    display->print("[2/6]");
 }
 
 // ==================== 显示状态页面 ====================
@@ -214,21 +228,20 @@ void Display::showStatusPage(const SystemData& data) {
     display->setTextSize(1);
     display->setCursor(0, 0);
     
-    // 标题
     display->println("=== 系统状态 ===");
     display->println();
     
-    // 温度状态
     display->print("温度: ");
     if (data.temperature < TEMP_MIN_THRESHOLD) {
         display->println("过低!");
     } else if (data.temperature > TEMP_MAX_THRESHOLD) {
         display->println("过高!");
-    } else {
+    } else if (data.temperature > -100) {
         display->println("正常");
+    } else {
+        display->println("读取中");
     }
     
-    // 水位状态
     display->print("水位: ");
     int lowPercent = map(WATER_LEVEL_LOW, WATER_LEVEL_EMPTY, WATER_LEVEL_FULL, 0, 100);
     if (data.waterLevelPercent < lowPercent) {
@@ -237,7 +250,15 @@ void Display::showStatusPage(const SystemData& data) {
         display->println("正常");
     }
     
-    // 投喂状态
+    display->print("鱼食: ");
+    if (data.foodRemaining <= 0) {
+        display->println("已空!");
+    } else if (data.foodRemaining <= data.foodLowThreshold) {
+        display->println("余量低");
+    } else {
+        display->println("充足");
+    }
+    
     display->print("投喂: ");
     if (data.isFeeding) {
         display->println("进行中");
@@ -245,13 +266,14 @@ void Display::showStatusPage(const SystemData& data) {
         display->println("空闲");
     }
     
-    // 尝试次数
     display->print("尝试次数: ");
     display->println(data.feedAttempts);
     
-    // 右下角显示页面号
+    display->print("设置模式: ");
+    display->println(data.inSettingsMode ? "是" : "否");
+    
     display->setCursor(100, 56);
-    display->print("[3/4]");
+    display->print("[3/6]");
 }
 
 // ==================== 显示报警页面 ====================
@@ -262,11 +284,9 @@ void Display::showAlarmPage(const SystemData& data) {
     display->setTextSize(1);
     display->setCursor(0, 0);
     
-    // 标题
     display->println("=== 报警信息 ===");
     display->println();
     
-    // 根据状态显示不同内容
     switch (data.systemState) {
         case SystemState::NORMAL:
             display->println("系统运行正常");
@@ -313,7 +333,19 @@ void Display::showAlarmPage(const SystemData& data) {
         case SystemState::WARNING_NO_FOOD:
             display->println("警告: 无鱼食!");
             display->println();
+            display->print("剩余: ");
+            display->print(data.foodRemaining);
+            display->println(" 份");
             display->println("请添加鱼食");
+            break;
+            
+        case SystemState::WARNING_FOOD_LOW:
+            display->println("警告: 鱼食不足!");
+            display->println();
+            display->print("剩余: ");
+            display->print(data.foodRemaining);
+            display->println(" 份");
+            display->println("请及时补充");
             break;
             
         case SystemState::ERROR_RTC_FAILED:
@@ -329,18 +361,137 @@ void Display::showAlarmPage(const SystemData& data) {
             break;
     }
     
-    // 右下角显示页面号
     display->setCursor(100, 56);
-    display->print("[4/4]");
+    display->print("[4/6]");
+}
+
+// ==================== 显示鱼食信息页面 ====================
+void Display::showFoodInfoPage(const SystemData& data) {
+    if (display == nullptr) return;
+    
+    display->clearDisplay();
+    display->setTextSize(1);
+    display->setCursor(0, 0);
+    
+    display->println("=== 鱼食信息 ===");
+    display->println();
+    
+    display->print("当前余量: ");
+    display->print(data.foodRemaining);
+    display->println(" 份");
+    
+    display->print("总容量: ");
+    display->print(data.foodCapacity);
+    display->println(" 份");
+    
+    int foodPercent = 0;
+    if (data.foodCapacity > 0) {
+        foodPercent = (data.foodRemaining * 100) / data.foodCapacity;
+    }
+    display->print("剩余: ");
+    display->print(foodPercent);
+    display->println("%");
+    
+    display->print("低阈值: ");
+    display->print(data.foodLowThreshold);
+    display->println(" 份");
+    
+    display->print("每次投喂: ");
+    display->print(data.foodPerFeed);
+    display->println(" 份");
+    
+    display->println();
+    display->print("状态: ");
+    if (data.foodRemaining <= 0) {
+        display->println("已空!");
+    } else if (data.foodRemaining <= data.foodLowThreshold) {
+        display->println("余量低");
+    } else {
+        display->println("充足");
+    }
+    
+    display->println();
+    display->println("串口: set_food=100");
+    
+    display->setCursor(100, 56);
+    display->print("[5/6]");
+}
+
+// ==================== 显示设置模式页面 ====================
+void Display::showSettingsPage(const SystemData& data) {
+    if (display == nullptr) return;
+    
+    display->clearDisplay();
+    display->setTextSize(1);
+    display->setCursor(0, 0);
+    
+    display->println("=== 设置模式 ===");
+    display->println();
+    
+    String settingName;
+    String settingValue;
+    
+    switch (data.settingsMode) {
+        case SettingsMode::SET_HOUR1:
+            settingName = "喂食时间1-小时";
+            settingValue = String(data.tempSettingValue);
+            break;
+        case SettingsMode::SET_MINUTE1:
+            settingName = "喂食时间1-分钟";
+            settingValue = String(data.tempSettingValue);
+            break;
+        case SettingsMode::SET_HOUR2:
+            settingName = "喂食时间2-小时";
+            settingValue = String(data.tempSettingValue);
+            break;
+        case SettingsMode::SET_MINUTE2:
+            settingName = "喂食时间2-分钟";
+            settingValue = String(data.tempSettingValue);
+            break;
+        case SettingsMode::SET_FOOD_AMOUNT:
+            settingName = "鱼食余量";
+            settingValue = String(data.tempSettingValue) + "份";
+            break;
+        case SettingsMode::CONFIRM_EXIT:
+            settingName = "确认并保存";
+            settingValue = "<短按确认>";
+            break;
+        default:
+            settingName = "未知";
+            settingValue = "-";
+            break;
+    }
+    
+    display->print("设置项: ");
+    display->println(settingName);
+    
+    display->println();
+    display->setTextSize(2);
+    
+    int16_t x1, y1;
+    uint16_t w, h;
+    display->getTextBounds(settingValue, 0, 0, &x1, &y1, &w, &h);
+    int x = (SCREEN_WIDTH - w) / 2;
+    display->setCursor(x, 25);
+    display->println(settingValue);
+    
+    display->setTextSize(1);
+    display->setCursor(0, 48);
+    display->println("--------------------");
+    
+    display->setCursor(0, 56);
+    display->print("短按+1 长按切换");
+    
+    display->setCursor(100, 56);
+    display->print("[6/6]");
 }
 
 // ==================== 串口输出调试信息 ====================
 void Display::outputToSerial(const SystemData& data) {
-    // 只有在需要时输出，避免刷屏
     static unsigned long lastSerialTime = 0;
     unsigned long currentTime = millis();
     
-    if (currentTime - lastSerialTime < 5000) {  // 每5秒输出一次
+    if (currentTime - lastSerialTime < 5000) {
         return;
     }
     lastSerialTime = currentTime;
@@ -366,11 +517,20 @@ void Display::outputToSerial(const SystemData& data) {
     DEBUG_PRINT(data.waterLevelPercent);
     DEBUG_PRINTLN("%");
     
+    DEBUG_PRINT("鱼食: ");
+    DEBUG_PRINT(data.foodRemaining);
+    DEBUG_PRINT("/");
+    DEBUG_PRINT(data.foodCapacity);
+    DEBUG_PRINTLN(" 份");
+    
     DEBUG_PRINT("状态: ");
     DEBUG_PRINTLN(getStateString(data.systemState));
     
     DEBUG_PRINT("投喂状态: ");
     DEBUG_PRINTLN(data.isFeeding ? "投喂中" : "空闲");
+    
+    DEBUG_PRINT("设置模式: ");
+    DEBUG_PRINTLN(data.inSettingsMode ? "是" : "否");
     
     DEBUG_PRINTLN("================================");
     DEBUG_PRINTLN("");
@@ -379,7 +539,7 @@ void Display::outputToSerial(const SystemData& data) {
 // ==================== 切换页面 ====================
 void Display::nextPage() {
     pageIndex++;
-    if (pageIndex > 3) {
+    if (pageIndex > 5) {
         pageIndex = 0;
     }
     
@@ -395,6 +555,12 @@ void Display::nextPage() {
             break;
         case 3:
             currentPage = DisplayPage::ALARM;
+            break;
+        case 4:
+            currentPage = DisplayPage::FOOD_INFO;
+            break;
+        case 5:
+            currentPage = DisplayPage::SETTINGS;
             break;
     }
     
@@ -438,6 +604,8 @@ String Display::getStateString(SystemState state) {
             return "投喂卡";
         case SystemState::WARNING_NO_FOOD:
             return "无鱼食";
+        case SystemState::WARNING_FOOD_LOW:
+            return "鱼食少";
         case SystemState::ERROR_RTC_FAILED:
             return "RTC错";
         case SystemState::ERROR_SENSOR_FAILED:
